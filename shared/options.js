@@ -1,7 +1,7 @@
 "use strict";
 
-const manifest = browser.runtime.getManifest();
-const isImage = manifest.browser_specific_settings.gecko.id === "image-format-hud@birdie-github";
+const manifest = hudWebExt.getManifest();
+const isImage = (manifest.permissions || []).includes("webRequest");
 const defaults = { ...hudDefaults, ...(isImage ? imageActivationDefaults : videoActivationDefaults) };
 const fields = Object.fromEntries(Object.keys(defaults).map(key => [key, document.getElementById(key)]));
 const status = document.getElementById("saveStatus");
@@ -30,7 +30,7 @@ async function initializeOptions() {
       try {
         const changes = { [key]: value };
         if (key === "imageButtonMode" && value === "never") changes.enableContextMenu = true;
-        await browser.storage.local.set(changes);
+        await hudWebExt.storageSet(changes);
         status.textContent = "";
       } catch (error) {
         status.textContent = "Could not save preference.";

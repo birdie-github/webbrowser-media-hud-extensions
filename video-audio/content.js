@@ -20,212 +20,18 @@
 
   dbg('Initialized on URL:', window.location.href, 'readyState:', document.readyState);
 
-  function createCodecState() {
-    return {
-      video: null,
-      audio: null,
-      rawVideo: null,
-      rawAudio: null
-    };
-  }
-
-  const mediaSourceBuffers = new WeakMap(); // MediaSource -> Map<SourceBuffer, CodecState>
-  const bufferOwners = new WeakMap();      // SourceBuffer -> Map<SourceBuffer, CodecState>
-  const blobUrlBuffers = new Map();         // blob URL -> Map<SourceBuffer, CodecState>
   const knownMediaElements = new Set();
   const observedMediaElements = new WeakSet();
   const mediaEvents = ['play', 'playing', 'pause', 'ended', 'emptied', 'timeupdate'];
 
-  function formatCodecName(raw) {
-    const clean = raw.trim();
-    const lower = clean.toLowerCase();
-    if (lower.startsWith('av01') || lower === 'av1') return 'AV1';
-    if (lower.startsWith('vp09') || lower.startsWith('vp9')) return 'VP9';
-    if (lower.startsWith('vp08') || lower.startsWith('vp8')) return 'VP8';
-    if (lower.startsWith('avc1') || lower.startsWith('avc3')) return 'H.264';
-    if (lower.startsWith('hev1') || lower.startsWith('hvc1')) return 'HEVC';
-    if (lower.startsWith('dvh1') || lower.startsWith('dvhe')) return 'Dolby Vision';
-    if (lower.startsWith('vvc1') || lower.startsWith('vvi1')) return 'VVC';
-    if (lower.startsWith('theora')) return 'Theora';
-    if (lower === 'mp4a.40.2') return 'AAC-LC';
-    if (lower === 'mp4a.40.5' || lower === 'mp4a.40.29') return 'HE-AAC';
-    if (lower.startsWith('mp4a.69') || lower.startsWith('mp4a.6b') || lower === 'mp3') return 'MP3';
-    if (lower.startsWith('mp4a')) return 'AAC';
-    if (lower.startsWith('opus')) return 'Opus';
-    if (lower.startsWith('vorbis')) return 'Vorbis';
-    if (lower.startsWith('flac')) return 'FLAC';
-    if (lower.startsWith('alac')) return 'ALAC';
-    if (lower.startsWith('ec-3')) return 'E-AC-3';
-    if (lower.startsWith('ac-3')) return 'AC-3';
-    if (lower.startsWith('ac-4')) return 'AC-4';
-    return clean.split('.')[0].toUpperCase();
-  }
-
-  function parseMimeCodecs(mime) {
-    const state = createCodecState();
-    const codecMatch = mime.match(/(?:^|;)\s*codecs\s*=\s*["']?([^"';]+)["']?/i);
-    if (!codecMatch) return state;
-
-    const codecs = codecMatch[1].split(',').map(codec => codec.trim()).filter(Boolean);
-    for (const codec of codecs) {
-      if (/^(av01|av1|vp09|vp9|vp08|vp8|avc1|avc3|hev1|hvc1|dvh1|dvhe|vvc1|vvi1|theora)/i.test(codec)) {
-        state.rawVideo = codec;
-        state.video = formatCodecName(codec);
-      } else if (/^(mp4a|mp3|opus|vorbis|flac|alac|ac-3|ec-3|ac-4)/i.test(codec)) {
-        state.rawAudio = codec;
-        state.audio = formatCodecName(codec);
-      }
-    }
-
-    if (codecs.length === 1 && !state.video && !state.audio) {
-      if (/^video\//i.test(mime)) {
-        state.rawVideo = codecs[0];
-        state.video = formatCodecName(codecs[0]);
-      } else if (/^audio\//i.test(mime)) {
-        state.rawAudio = codecs[0];
-        state.audio = formatCodecName(codecs[0]);
-      }
-    }
-    return state;
-  }
-
-  function buffersForMediaSource(source) {
-    let buffers = mediaSourceBuffers.get(source);
-    if (!buffers) {
-      buffers = new Map();
-      mediaSourceBuffers.set(source, buffers);
-    }
-    return buffers;
-  }
-
-  // 1. Universal, Xray-Safe & CSP/TrustedTypes-Immune Hooks via exportFunction
-  try {
-    const pageWin = window.wrappedJSObject;
-
-    if (pageWin && pageWin.MediaSource && pageWin.MediaSource.prototype) {
-      const msProto = pageWin.MediaSource.prototype;
-      const origAdd = msProto.addSourceBuffer;
-
-      if (typeof origAdd === 'function') {
-        const wrappedAdd = function (mimeType) {
-          const sb = Function.prototype.apply.call(origAdd, this, arguments);
-          try {
-            const buffers = buffersForMediaSource(this);
-            buffers.set(sb, parseMimeCodecs(typeof mimeType === 'string' ? mimeType : ''));
-            bufferOwners.set(sb, buffers);
-          } catch (err) {
-            dbgWarn('addSourceBuffer hook error:', err);
-          }
-          return sb;
-        };
-        exportFunction(wrappedAdd, msProto, { defineAs: 'addSourceBuffer' });
-        dbg('Hooked MediaSource.prototype.addSourceBuffer');
-      }
-
-      const origRemove = msProto.removeSourceBuffer;
-      if (typeof origRemove === 'function') {
-        exportFunction(function (buffer) {
-          const result = Function.prototype.apply.call(origRemove, this, arguments);
-          bufferOwners.get(buffer)?.delete(buffer);
-          bufferOwners.delete(buffer);
-          return result;
-        }, msProto, { defineAs: 'removeSourceBuffer' });
-      }
-
-      if (pageWin.SourceBuffer && pageWin.SourceBuffer.prototype) {
-        const sbProto = pageWin.SourceBuffer.prototype;
-        const origChange = sbProto.changeType;
-        if (typeof origChange === 'function') {
-          const wrappedChange = function (mimeType) {
-            const result = Function.prototype.apply.call(origChange, this, arguments);
-            try {
-              bufferOwners.get(this)?.set(this, parseMimeCodecs(typeof mimeType === 'string' ? mimeType : ''));
-            } catch (err) {
-              dbgWarn('changeType hook error:', err);
-            }
-            return result;
-          };
-          exportFunction(wrappedChange, sbProto, { defineAs: 'changeType' });
-          dbg('Hooked SourceBuffer.prototype.changeType');
-        }
-      }
-
-    } else {
-      dbgWarn('pageWin.MediaSource unavailable in this frame/compartment');
-    }
-
-    // Bind MediaSource instances to their blob: URLs
-    if (pageWin && pageWin.URL && typeof pageWin.URL.createObjectURL === 'function') {
-      const origCreateObjURL = pageWin.URL.createObjectURL;
-
-      const wrappedCreateObjURL = function (obj) {
-        const url = Function.prototype.apply.call(origCreateObjURL, this, arguments);
-        try {
-          if (url && pageWin.MediaSource && obj instanceof pageWin.MediaSource) {
-            if (blobUrlBuffers.size >= 100) {
-              const oldestKey = blobUrlBuffers.keys().next().value;
-              blobUrlBuffers.delete(oldestKey);
-            }
-            // Keep associations after revocation for players already using the URL.
-            blobUrlBuffers.set(url, buffersForMediaSource(obj));
-          }
-        } catch (err) {
-          dbgWarn('createObjectURL hook error:', err);
-        }
-        return url;
-      };
-      exportFunction(wrappedCreateObjURL, pageWin.URL, { defineAs: 'createObjectURL' });
-      dbg('Hooked URL.createObjectURL');
-
-    }
-    // Hook HTMLMediaElement.prototype.play & load to catch detached <video> elements
-    if (pageWin && pageWin.HTMLMediaElement && pageWin.HTMLMediaElement.prototype) {
-      const mediaProto = pageWin.HTMLMediaElement.prototype;
-      for (const method of ['play', 'load']) {
-        const origMethod = mediaProto[method];
-        if (typeof origMethod === 'function') {
-          const wrappedMethod = function () {
-            try {
-              observeMedia(this);
-              dbg(`Captured media element via HTMLMediaElement.prototype.${method}()`);
-            } catch (_) {}
-            return Function.prototype.apply.call(origMethod, this, arguments);
-          };
-          exportFunction(wrappedMethod, mediaProto, { defineAs: method });
-        }
-      }
-    }
-  } catch (err) {
-    dbgWarn('Failed installing Xray hooks:', err);
-  }
-
-  // Secondary YouTube-specific enrichment (reads exact itag string if available)
-  function getYouTubePlayerCodecs(mediaEl) {
-    try {
-      const player = document.getElementById('movie_player');
-      if (!player || !player.contains(mediaEl)) return null;
-      const rawPlayer = player.wrappedJSObject || player;
-      if (rawPlayer && typeof rawPlayer.getStatsForNerds === 'function') {
-        const stats = rawPlayer.getStatsForNerds();
-        if (stats && typeof stats.codecs === 'string') {
-          const parts = stats.codecs.split('/');
-          const ytState = createCodecState();
-          if (parts[0]) {
-            const vRaw = parts[0].trim();
-            ytState.rawVideo = vRaw;
-            ytState.video = formatCodecName(vRaw);
-          }
-          if (parts[1]) {
-            const aRaw = parts[1].trim();
-            ytState.rawAudio = aRaw;
-            ytState.audio = formatCodecName(aRaw);
-          }
-          return ytState;
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
+  const codecBridge = createHudCodecBridge({
+    onMediaObserved: observeMedia,
+    onCodecsUpdated: () => {
+      if (activeMedia && pollTimerId === null) tick();
+    },
+    dbg,
+    dbgWarn
+  });
 
   // 2. Event-Driven Media Element Discovery (No Periodic Full-DOM Scans)
   function collectMediaElementsOnce(root) {
@@ -240,7 +46,7 @@
     const allNodes = root.querySelectorAll('*');
     for (const node of allNodes) {
       try {
-        const shadow = node.openOrClosedShadowRoot || node.shadowRoot;
+        const shadow = hudWebExt.getShadowRoot(node);
         if (shadow) {
           collectMediaElementsOnce(shadow);
         }
@@ -462,46 +268,6 @@
     hudHost.style.removeProperty('right');
   }
 
-  function getContainerHint(mediaEl) {
-    const src = mediaEl.currentSrc || mediaEl.src || '';
-    if (!src || mediaEl.srcObject) return null;
-    try {
-      const url = new URL(src, window.location.href);
-      if (url.protocol === 'blob:') return null;
-      const ext = /\.([a-z0-9]+)$/i.exec(url.pathname)?.[1].toLowerCase();
-      if (['mp4', 'webm', 'ogg', 'mp3', 'wav', 'flac', 'm4a', 'aac', 'opus', 'mkv', 'mov'].includes(ext)) {
-        return `.${ext} (URL)`;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  function resolveCodecsForElement(mediaEl) {
-    const state = getYouTubePlayerCodecs(mediaEl) || createCodecState();
-    const buffers = mediaEl.srcObject
-      ? mediaSourceBuffers.get(mediaEl.srcObject)
-      : blobUrlBuffers.get(mediaEl.currentSrc);
-    if (!buffers) return state;
-
-    for (const [kind, rawKey] of [['video', 'rawVideo'], ['audio', 'rawAudio']]) {
-      if (state[kind]) continue;
-      let candidate = null;
-      for (const codec of buffers.values()) {
-        if (!codec[rawKey]) continue;
-        if (candidate && candidate[rawKey] !== codec[rawKey]) {
-          candidate = null;
-          break;
-        }
-        candidate = codec;
-      }
-      if (candidate) {
-        state[kind] = candidate[kind];
-        state[rawKey] = candidate[rawKey];
-      }
-    }
-    return state;
-  }
-
   function meetsMinimumDimensions(el) {
     if (el.tagName !== 'VIDEO') return true;
     const { width, height } = el.getBoundingClientRect();
@@ -619,7 +385,7 @@
       }
     }
 
-    const activeCodecs = resolveCodecsForElement(activeMedia);
+    const activeCodecs = codecBridge.resolveCodecs(activeMedia);
     const container = getContainerHint(activeMedia);
     ui.containerRow.row.hidden = !container;
     ui.containerRow.val.textContent = container || '';

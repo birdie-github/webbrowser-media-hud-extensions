@@ -37,9 +37,12 @@
         "<all_urls>"
       ],
       "js": [
+        "shared/webext.js",
         "shared/settings.js",
         "shared/appearance.js",
         "shared/hud.js",
+        "codecs.js",
+        "codec-bridge.js",
         "content.js"
       ],
       "run_at": "document_start",

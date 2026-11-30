@@ -11,8 +11,10 @@
   ],
   "background": {
     "scripts": [
+      "shared/webext.js",
       "shared/settings.js",
       "image-probe.js",
+      "background-core.js",
       "background.js"
     ],
     "persistent": true
@@ -23,11 +25,14 @@
         "<all_urls>"
       ],
       "js": [
+        "shared/webext.js",
         "shared/settings.js",
         "shared/appearance.js",
         "shared/hud.js",
         "image-probe.js",
+        "image-formats.js",
         "auto-badges.js",
+        "context-target.js",
         "content.js"
       ],
       "run_at": "document_idle",

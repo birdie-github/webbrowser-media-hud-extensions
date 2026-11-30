@@ -45,7 +45,7 @@ function normalizeHudSettings(defaults, values) {
 async function readHudSettings(defaults) {
   const keys = Object.keys(defaults);
   if ("imageButtonMode" in defaults) keys.push("showHoverButton");
-  return normalizeHudSettings(defaults, await browser.storage.local.get(keys));
+  return normalizeHudSettings(defaults, await hudWebExt.storageGet(keys));
 }
 
 function watchHudSettings(defaults, onSettings) {
@@ -59,7 +59,7 @@ function watchHudSettings(defaults, onSettings) {
       console.error("Could not load HUD preferences", error);
     }
   }
-  browser.storage.onChanged.addListener((changes, area) => {
+  hudWebExt.onStorageChanged((changes, area) => {
     if (area === "local" && Object.keys(defaults).some(key => key in changes)) reload();
   });
   return reload();

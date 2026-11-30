@@ -60,20 +60,25 @@ request the image URL again to read its header or save the file.
 
 ## Build and test locally
 
-From a clean checkout, use Python 3.8 or later to build both unsigned XPIs
-in `dist/`.
+From a clean checkout, use Python 3.8 or later to build the Firefox (`.xpi`,
+Manifest V2) and Chrome (`.zip`, Manifest V3) packages in `dist/`.
 
 ```sh
 python3 tools/package.py
 ```
 
-Pass `image` or `video-audio` to build just one extension. Each XPI uses
-its own manifest version and includes the shared files from `shared/`.
-To test a build, open `about:debugging#/runtime/this-firefox`, select
-**Load Temporary Add-on**, and choose the XPI. Reload the page you want
-to test.
+Pass `image` or `video-audio` to build just one extension, `--browser firefox`
+or `--browser chrome` to target a single browser, and `--unpacked` to also emit
+unpacked directories under `dist/unpacked/`.
 
-For a compatibility report, include the page URL, Firefox version, and what
+- **Firefox:** open `about:debugging#/runtime/this-firefox`, select
+  **Load Temporary Add-on**, and choose the `.xpi` (or the unpacked
+  `manifest.json`). Reload the page you want to test.
+- **Chrome:** open `chrome://extensions`, enable **Developer mode**, and either
+  drag-and-drop a `-chrome.zip` or click **Load unpacked** on
+  `dist/unpacked/chrome/<target>`. Reload the page you want to test.
+
+For a compatibility report, include the page URL, browser version, and what
 the HUD displayed. [Report an issue](https://github.com/birdie-github/webbrowser-media-hud-extensions/issues).
 
 ## License
