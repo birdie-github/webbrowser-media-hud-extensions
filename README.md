@@ -1,11 +1,12 @@
-# Firefox Media HUD Extensions
+# Mozilla Firefox and Google Chrome Media HUD Extensions
 
 Inspect image formats, resolution, and file size or monitor video resolution,
-FPS, dropped frames, and audio and video codecs directly in Firefox. This
-repository contains two independently installable extensions for Firefox
-desktop and Firefox for Android.
+FPS, dropped frames, and audio and video codecs directly in Firefox and Google
+Chrome. This repository contains two independently installable extensions
+built from a shared core with per-browser adapters: Firefox desktop and Firefox
+for Android (Manifest V2), and Google Chrome (Manifest V3).
 
-| Firefox add-on | What it shows |
+| Extension (Firefox Add-ons) | What it shows |
 | --- | --- |
 | [Image Format & Resolution HUD](https://addons.mozilla.org/en-US/firefox/addon/image-format-resolution-hud/) | Image format, intrinsic and displayed dimensions, scaling, bit depth, file size, and bits per pixel |
 | [Video & Audio Codec HUD](https://addons.mozilla.org/en-US/firefox/addon/video-audio-codec-hud/) | Video resolution, measured frame rate (FPS), dropped frames, and video and audio codecs during playback |
@@ -23,7 +24,9 @@ pixel uses the file size and encoded pixel count when both are available.
 - **Automatically for image elements** shows ℹ️ on visible HTML image
   elements that meet the minimum size. CSS background images still use hover.
 - **Never** hides the badge and keeps **Show Image Info HUD** available in
-  the right-click menu where the extension can identify the image.
+  the right-click menu where the extension can identify the image (Firefox
+  hides the menu entry automatically for non-image targets; Chrome keeps the
+  entry shown and opens the HUD only when an image is identified).
 
 Open the panel to inspect the image or use its download button. The default
 minimum displayed size is **320 × 240 CSS pixels**, and both dimensions
@@ -43,7 +46,7 @@ size is **320 × 240 CSS pixels**.
 
 Sites tested during development include YouTube, TikTok, Twitch, Vimeo,
 Kick, Dailymotion, RuTube, and VK Video. Codec availability depends on the
-player and stream. For direct media URLs and local files that Firefox
+player and stream. For direct media URLs and local files that the browser
 allows the extension to access, playback stats can be available while
 codec fields show **Unknown**. A recognizable file extension can appear
 as a container hint.
